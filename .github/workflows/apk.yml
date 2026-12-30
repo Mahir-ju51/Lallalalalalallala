@@ -1,0 +1,95 @@
+name: Jumaiya's Property Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Find and Extract Website ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Website ZIP not found in repository root."
+            exit 1
+          fi
+
+          mkdir website
+          unzip -q "$ZIP_FILE" -d website
+
+          if [ ! -f website/index.html ]; then
+            echo "ERROR: index.html not found at ZIP root."
+            exit 1
+          fi
+
+      - name: Create Capacitor Project
+        run: |
+          mkdir android-project
+          cd android-project
+
+          npm init -y
+
+          npm install @capacitor/core@6 @capacitor/android@6
+          npm install --save-dev @capacitor/cli@6
+
+          mkdir www
+          cp -a ../website/. www/
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.jumaiyas.property",
+            "appName": "Jumaiya's Project",
+            "webDir": "www",
+            "bundledWebRuntime": false
+          }
+          EOF
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Add Firebase Configuration
+        run: |
+          if [ -f google-services.json ]; then
+            cp google-services.json android-project/android/app/google-services.json
+          fi
+
+      - name: Build Debug and Release APK
+        working-directory: android-project/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jumaiya-Project-Debug-APK
+          path: android-project/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jumaiya-Project-Release-APK
+          path: android-project/android/app/build/outputs/apk/release/app-release-unsigned.apk
